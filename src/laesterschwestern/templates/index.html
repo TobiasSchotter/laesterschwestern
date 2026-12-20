@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% if not llm_configured %}
+<div class="mb-6 p-4 rounded-xl border border-amber-400/50 bg-amber-50 dark:bg-amber-950/30 text-sm text-amber-900 dark:text-amber-200">
+  <strong>Demo mode:</strong> <code>LLM_BASE_URL</code> / <code>LLM_API_KEY</code> are not configured yet. Add your Hetzner Inference secrets via SOPS to run live AI debates.
+</div>
+{% endif %}
+
+<section class="mb-10">
+  <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight mb-2">
+    Pitch an idea. Let the panel tear it apart.
+  </h1>
+  <p class="text-zinc-600 dark:text-zinc-400 mb-6">
+    Pick 2–6 personas, choose your tone, and watch them debate your startup idea, feature pitch, or hot take live—ending with a structured score breakdown and concrete fixes.
+  </p>
+
+  <form action="/debates/start" method="post" class="space-y-6 p-6 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs">
+    <div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+        <label class="text-sm font-semibold">Your Pitch, Feature Idea, or Hot Take</label>
+        <div class="flex flex-wrap gap-1.5 text-xs">
+          <button type="button" onclick="fillSample(0)" class="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700">Sample: BI Killer</button>
+          <button type="button" onclick="fillSample(1)" class="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700">Sample: Gravel App</button>
+          <button type="button" onclick="fillSample(2)" class="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700">Sample: 4-Day Week</button>
+        </div>
+      </div>
+      <textarea
+        id="topic-input"
+        name="topic"
+        rows="3"
+        required
+        placeholder="e.g. An open-source Tableau replacement where you drag-and-drop a CSV and chat with an EU-hosted LLM to get instant interactive charts for 9€/month..."
+        class="w-full px-3.5 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+      ></textarea>
+    </div>
+
+    <div>
+      <label class="block text-sm font-semibold mb-1.5">Extra Context <span class="text-xs font-normal text-zinc-500">(optional: target audience, budget, constraints)</span></label>
+      <input
+        id="context-input"
+        name="context"
+        placeholder="e.g. Solo founder, Hetzner VPS, €5/month inference budget, EU-first privacy angle"
+        class="w-full px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+      />
+    </div>
+
+    <!-- Persona Picker -->
+    <div>
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-sm font-semibold">Select Panelists (2–6)</label>
+        <a href="/personas" class="text-xs text-fuchsia-500 hover:underline">+ Create custom persona</a>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        {% for p in personas %}
+        <label class="flex items-start gap-3 p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-fuchsia-500/60 cursor-pointer has-[:checked]:border-fuchsia-500 has-[:checked]:bg-fuchsia-500/5 transition">
+          <input type="checkbox" name="personas" value="{{ p.slug }}" {% if p.default_selected %}checked{% endif %} class="mt-1 accent-fuchsia-600" />
+          <div class="min-w-0">
+            <div class="font-semibold text-sm flex items-center gap-1.5">
+              <span>{{ p.avatar }}</span>
+              <span>{{ p.name }}</span>
+            </div>
+            <div class="text-xs text-fuchsia-600 dark:text-fuchsia-400">{{ p.role }}</div>
+            <div class="text-xs text-zinc-500 mt-0.5 line-clamp-2">{{ p.tagline }}</div>
+          </div>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Debate Controls -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1">Tone</label>
+        <select name="tone" class="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm">
+          <option value="roast" {% if default_tone == 'roast' %}selected{% endif %}>🔥 Läster-Modus (Blunt Roast)</option>
+          <option value="constructive" {% if default_tone == 'constructive' %}selected{% endif %}>💡 Constructive Critique</option>
+          <option value="boardroom" {% if default_tone == 'boardroom' %}selected{% endif %}>🏛️ Boardroom Review</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1">Language</label>
+        <select name="language" class="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm">
+          <option value="de" {% if default_language == 'de' %}selected{% endif %}>Deutsch</option>
+          <option value="en" {% if default_language == 'en' %}selected{% endif %}>English</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1">Rounds</label>
+        <select name="rounds" class="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm">
+          <option value="1" {% if default_rounds == 1 %}selected{% endif %}>1 Round (Quick Take)</option>
+          <option value="2" {% if default_rounds == 2 %}selected{% endif %}>2 Rounds (Debate &amp; Rebuttal)</option>
+          <option value="3" {% if default_rounds == 3 %}selected{% endif %}>3 Rounds (Deep Clash)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between pt-2">
+      <span class="text-xs text-zinc-500">Model: <code>{{ llm_model }}</code></span>
+      <button type="submit" class="px-6 py-2.5 rounded-lg font-semibold text-sm text-white bg-gradient-to-r from-fuchsia-600 to-amber-600 hover:opacity-95 transition cursor-pointer">
+        Start Live Debate →
+      </button>
+    </div>
+  </form>
+</section>
+
+{% if recent_debates %}
+<section>
+  <div class="flex items-baseline justify-between mb-3">
+    <h2 class="text-lg font-bold">Recent Debates</h2>
+    <a href="/archive" class="text-xs text-fuchsia-500 hover:underline">View all →</a>
+  </div>
+  <div class="grid gap-3">
+    {% for d in recent_debates %}
+    <a href="/debate/{{ d.id }}" class="p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-fuchsia-500/60 transition flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="font-semibold text-sm truncate">{{ d.topic }}</div>
+        <div class="text-xs text-zinc-500 mt-0.5">
+          {{ d.tone }} · {{ d.language|upper }} · {{ d.rounds }} rounds · {{ d.created_at[:16].replace('T', ' ') }} UTC
+        </div>
+      </div>
+      <div class="shrink-0 text-right">
+        {% if d.verdict %}
+          <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-300">
+            {{ d.verdict.overall_score }}/10
+          </span>
+        {% else %}
+          <span class="text-xs text-zinc-400">{{ d.status }}</span>
+        {% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<script>
+  const samples = [
+    {
+      topic: "Ein Open-Source Tableau-Ersatz: CSV/Parquet hochladen, Frage eintippen, EU-gehostete KI baut sofort interaktive Charts.",
+      context: "Solo-Entwickler, Hetzner VPS + Hetzner Inference API, Datenschutz-Fokus für deutsche KMUs."
+    },
+    {
+      topic: "Eine App für Gravelbike-Fahrer, die automatisch Routen nach aktuellem Wetter, Matsch-Risiko und Reifenbreite plant.",
+      context: "Freemium-Modell, 4,99€/Monat Pro-Abo, DACH-Markt zuerst."
+    },
+    {
+      topic: "Alle Software-Teams sollten standardmäßig auf eine 4-Tage-Woche bei vollem Gehalt umstellen und stattdessen 50% aller Meetings streichen.",
+      context: "Mittelständisches Tech-Unternehmen in Deutschland, 80 Mitarbeitende."
+    }
+  ];
+  function fillSample(idx) {
+    document.getElementById('topic-input').value = samples[idx].topic;
+    document.getElementById('context-input').value = samples[idx].context;
+  }
+</script>
+{% endblock %}

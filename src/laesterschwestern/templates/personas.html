@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Personas — Lästerschwestern{% endblock %}
+{% block content %}
+<h1 class="text-3xl font-extrabold mb-2">Personas</h1>
+<p class="text-sm text-zinc-500 mb-6">Built-in Lästerschwestern roster plus your own custom critics.</p>
+
+<form action="/personas/add" method="post" class="mb-8 p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-3">
+  <h2 class="text-sm font-bold uppercase tracking-wider text-fuchsia-500">Add Custom Persona</h2>
+  <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+    <input name="name" required placeholder="Name (e.g. Dieter)" class="sm:col-span-3 px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent" />
+    <input name="role" required placeholder="Role (e.g. Bike Mechanic)" class="sm:col-span-4 px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent" />
+    <input name="avatar" value="🧠" placeholder="Emoji" class="sm:col-span-2 px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent" />
+    <input name="tagline" placeholder="Short tagline" class="sm:col-span-3 px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent" />
+  </div>
+  <textarea name="system_prompt" rows="2" required placeholder="Describe how this persona thinks, argues, and what they care about..." class="w-full px-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent"></textarea>
+  <button type="submit" class="px-4 py-2 text-sm font-semibold rounded-lg bg-fuchsia-600 text-white hover:bg-fuchsia-700">Create Persona</button>
+</form>
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+  {% for p in personas %}
+  <div class="p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-3">
+    <div>
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <div class="font-bold text-base">{{ p.avatar }} {{ p.name }}</div>
+        {% if p.is_custom %}
+        <form action="/personas/{{ p.slug }}/delete" method="post">
+          <button type="submit" class="text-xs px-2 py-0.5 rounded border border-red-400/50 text-red-500 hover:bg-red-500/10">Delete</button>
+        </form>
+        {% else %}
+        <span class="text-[11px] uppercase tracking-wider text-zinc-400">Built-in</span>
+        {% endif %}
+      </div>
+      <div class="text-xs text-fuchsia-500 font-medium mb-1.5">{{ p.role }}</div>
+      <p class="text-xs text-zinc-500 mb-2">{{ p.tagline }}</p>
+      <p class="text-xs text-zinc-400 line-clamp-3">{{ p.system_prompt }}</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

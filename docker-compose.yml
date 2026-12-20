@@ -1,0 +1,26 @@
+services:
+  laesterschwestern:
+    build: .
+    container_name: laesterschwestern
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-Qwen/Qwen4-35B-A3B}"
+      DEFAULT_LANGUAGE: "${DEFAULT_LANGUAGE:-de}"
+      DEFAULT_ROUNDS: "${DEFAULT_ROUNDS:-2}"
+      DEFAULT_TONE: "${DEFAULT_TONE:-roast}"
+      DATABASE_PATH: "/app/data/laesterschwestern.db"
+      PERSONAS_FILE: "/app/personas.yaml"
+    volumes:
+      - laesterschwestern_data:/app/data
+      - ./personas.yaml:/app/personas.yaml:ro
+    mem_limit: 512m
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  laesterschwestern_data:

@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block title %}Debate #{{ debate.id }} — Lästerschwestern{% endblock %}
+{% block content %}
+
+<div class="mb-6 p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 mb-2">
+    <span>Debate #{{ debate.id }} · {{ debate.tone }} · {{ debate.language|upper }} · {{ debate.rounds }} rounds · {{ debate.model_used }}</span>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="copyLink()" id="copy-btn" class="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+        Copy permalink
+      </button>
+      <a href="/" class="px-2.5 py-1 rounded bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-medium">New debate</a>
+    </div>
+  </div>
+  <h1 class="text-xl sm:text-2xl font-bold leading-snug">{{ debate.topic }}</h1>
+  {% if debate.context %}
+  <p class="text-sm text-zinc-500 mt-2">Context: {{ debate.context }}</p>
+  {% endif %}
+</div>
+
+<!-- Live status banner -->
+<div id="live-status" class="hidden mb-6 p-3.5 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/30 text-sm text-fuchsia-700 dark:text-fuchsia-300 flex items-center gap-2.5">
+  <span class="inline-block w-2.5 h-2.5 rounded-full bg-fuchsia-500 animate-ping"></span>
+  <span id="live-status-text">Starting live debate…</span>
+</div>
+
+<!-- Live Transcript -->
+<section id="transcript" class="space-y-4 mb-10"></section>
+
+<!-- Verdict Dashboard (hidden until done) -->
+<section id="verdict-section" class="hidden space-y-6">
+  <div class="p-6 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+    <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+      <div>
+        <div class="text-xs font-semibold uppercase tracking-widest text-fuchsia-500 mb-1">Final Verdict</div>
+        <h2 id="verdict-headline" class="text-2xl font-extrabold"></h2>
+      </div>
+      <div class="text-center px-4 py-2 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30">
+        <div class="text-[11px] uppercase tracking-wider text-fuchsia-600 dark:text-fuchsia-300">Overall</div>
+        <div id="verdict-overall" class="text-3xl font-black text-fuchsia-600 dark:text-fuchsia-300"></div>
+      </div>
+    </div>
+
+    <p id="verdict-consensus" class="text-sm sm:text-base text-zinc-700 dark:text-zinc-300 leading-relaxed mb-6"></p>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+      <div class="h-64">
+        <canvas id="verdict-radar"></canvas>
+      </div>
+      <div id="persona-verdicts" class="space-y-2.5"></div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div class="p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+      <h3 class="text-sm font-bold uppercase tracking-wider text-red-500 mb-3">Top Objections</h3>
+      <ul id="verdict-objections" class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300"></ul>
+    </div>
+    <div class="p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+      <h3 class="text-sm font-bold uppercase tracking-wider text-emerald-500 mb-3">Actionable Fixes</h3>
+      <ul id="verdict-fixes" class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300"></ul>
+    </div>
+  </div>
+
+  <div id="token-stats" class="text-xs text-zinc-500 text-right font-mono"></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>
+  const debateId = {{ debate.id }};
+  const initialStatus = {{ debate.status | tojson }};
+  const initialTurns = {{ debate.turns | tojson }};
+  const initialVerdict = {{ debate.verdict | tojson }};
+  const initialTokens = {
+    prompt_tokens: {{ debate.prompt_tokens }},
+    completion_tokens: {{ debate.completion_tokens }},
+    total_tokens: {{ debate.total_tokens }},
+  };
+
+  const stanceMeta = {
+    bullish:   { label: 'Bullish',   cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' },
+    mixed:     { label: 'Mixed',     cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' },
+    skeptical: { label: 'Skeptical', cls: 'bg-orange-500/15 text-orange-700 dark:text-orange-300' },
+    hard_pass: { label: 'Hard Pass', cls: 'bg-red-500/15 text-red-700 dark:text-red-300' },
+  };
+
+  let lastRoundShown = 0;
+  let radarChart = null;
+
+  function esc(str) {
+    const d = document.createElement('div');
+    d.textContent = str || '';
+    return d.innerHTML;
+  }
+
+  function appendRoundHeader(roundNum) {
+    if (roundNum <= lastRoundShown) return;
+    lastRoundShown = roundNum;
+    const div = document.createElement('div');
+    div.className = 'flex items-center gap-3 pt-2';
+    div.innerHTML = `
+      <span class="text-xs font-bold uppercase tracking-widest text-zinc-400">Round ${roundNum}</span>
+      <div class="h-px flex-1 bg-zinc-200 dark:bg-zinc-800"></div>
+    `;
+    document.getElementById('transcript').appendChild(div);
+  }
+
+  function appendTurn(turn) {
+    appendRoundHeader(turn.round_num);
+    const st = stanceMeta[turn.stance] || stanceMeta.mixed;
+    const card = document.createElement('article');
+    card.className = 'p-4 sm:p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800';
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">${esc(turn.persona_avatar)}</span>
+          <div>
+            <span class="font-bold text-sm">${esc(turn.persona_name)}</span>
+            <span class="text-xs text-zinc-500 ml-1.5">${esc(turn.persona_role)}</span>
+          </div>
+        </div>
+        <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${st.cls}">${st.label}</span>
+      </div>
+      <p class="text-sm sm:text-base leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-line">${esc(turn.content)}</p>
+    `;
+    document.getElementById('transcript').appendChild(card);
+  }
+
+  function renderVerdict(verdict, tokens) {
+    if (!verdict) return;
+    document.getElementById('verdict-section').classList.remove('hidden');
+    document.getElementById('verdict-headline').textContent = verdict.headline || 'Verdict';
+    document.getElementById('verdict-overall').textContent = `${verdict.overall_score}/10`;
+    document.getElementById('verdict-consensus').textContent = verdict.consensus || '';
+
+    const pvEl = document.getElementById('persona-verdicts');
+    pvEl.innerHTML = (verdict.persona_verdicts || []).map(pv => {
+      const st = stanceMeta[pv.stance] || stanceMeta.mixed;
+      return `
+        <div class="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="font-semibold text-sm">${esc(pv.persona_name)}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs px-2 py-0.5 rounded-full ${st.cls}">${st.label}</span>
+              <span class="text-xs font-bold">${pv.score}/10</span>
+            </div>
+          </div>
+          <p class="text-xs text-zinc-600 dark:text-zinc-400 italic">“${esc(pv.zinger)}”</p>
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('verdict-objections').innerHTML = (verdict.top_objections || [])
+      .map(x => `<li class="flex gap-2"><span class="text-red-500 font-bold">✕</span><span>${esc(x)}</span></li>`)
+      .join('');
+
+    document.getElementById('verdict-fixes').innerHTML = (verdict.actionable_fixes || [])
+      .map(x => `<li class="flex gap-2"><span class="text-emerald-500 font-bold">✓</span><span>${esc(x)}</span></li>`)
+      .join('');
+
+    if (tokens && tokens.total_tokens) {
+      document.getElementById('token-stats').textContent =
+        `Tokens: ${tokens.total_tokens.toLocaleString()} total (${tokens.prompt_tokens.toLocaleString()} in / ${tokens.completion_tokens.toLocaleString()} out)`;
+    }
+
+    const s = verdict.scores || {};
+    const ctx = document.getElementById('verdict-radar');
+    if (ctx && window.Chart) {
+      if (radarChart) radarChart.destroy();
+      radarChart = new Chart(ctx, {
+        type: 'radar',
+        data: {
+          labels: ['Feasibility', 'Originality', 'Market Fit', 'Risk Resilience', 'Excitement'],
+          datasets: [{
+            label: 'Score (1–10)',
+            data: [s.feasibility || 5, s.originality || 5, s.market_fit || 5, s.risk_resilience || 5, s.excitement || 5],
+            backgroundColor: 'rgba(217, 70, 239, 0.2)',
+            borderColor: '#d946ef',
+            pointBackgroundColor: '#d946ef',
+            borderWidth: 2,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            r: {
+              min: 0,
+              max: 10,
+              ticks: { stepSize: 2, backdropColor: 'transparent', color: '#71717a' },
+              grid: { color: 'rgba(113, 113, 122, 0.25)' },
+              angleLines: { color: 'rgba(113, 113, 122, 0.25)' },
+              pointLabels: { color: '#a1a1aa', font: { size: 11 } }
+            }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+  }
+
+  function copyLink() {
+    navigator.clipboard.writeText(window.location.href);
+    const btn = document.getElementById('copy-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy permalink', 1500);
+  }
+
+  if (initialStatus === 'done') {
+    initialTurns.forEach(appendTurn);
+    renderVerdict(initialVerdict, initialTokens);
+  } else {
+    const statusBox = document.getElementById('live-status');
+    const statusText = document.getElementById('live-status-text');
+    statusBox.classList.remove('hidden');
+
+    const es = new EventSource(`/api/debates/${debateId}/stream`);
+    es.addEventListener('round_start', e => {
+      const d = JSON.parse(e.data);
+      appendRoundHeader(d.round);
+      statusText.textContent = `Round ${d.round} of ${d.total_rounds}…`;
+    });
+    es.addEventListener('turn_start', e => {
+      const d = JSON.parse(e.data);
+      statusText.textContent = `${d.persona.avatar} ${d.persona.name} (${d.persona.role}) is formulating a take…`;
+    });
+    es.addEventListener('turn_complete', e => {
+      const d = JSON.parse(e.data);
+      appendTurn(d.turn);
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+    });
+    es.addEventListener('verdict_start', () => {
+      statusText.textContent = 'Synthesizing final verdict & scores…';
+    });
+    es.addEventListener('verdict_complete', e => {
+      const d = JSON.parse(e.data);
+      renderVerdict(d.verdict, d.tokens);
+    });
+    es.addEventListener('done', () => {
+      statusBox.classList.add('hidden');
+      es.close();
+    });
+    es.addEventListener('error', e => {
+      if (e.data) {
+        const d = JSON.parse(e.data);
+        statusText.textContent = `Error: ${d.message}`;
+      }
+      es.close();
+    });
+  }
+</script>
+{% endblock %}
